@@ -1,12 +1,13 @@
 // 오프라인에서도 열리게 하는 캐시
 // 파일을 고친 뒤 올릴 때는 아래 버전 숫자를 올려주세요 (v1 → v2)
-const CACHE = 'tongyeok-v2';
+const CACHE = 'tongyeok-v3';
 const FILES = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './scenarios.js',
+  './vocab.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

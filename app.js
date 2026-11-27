@@ -15,7 +15,7 @@
     }
   };
 
-  const settings = Object.assign({ mode: 'see', rate: 1 }, store.get('ty_settings', {}));
+  const settings = Object.assign({ mode: 'see', rate: 1, daily: 20 }, store.get('ty_settings', {}));
   let stars = store.get('ty_stars', []);
   let doneList = store.get('ty_done', []);
   const saveSettings = () => store.set('ty_settings', settings);
@@ -29,6 +29,13 @@
   }));
   const byKey = k => ALL.find(l => l.key === k);
   stars = stars.filter(byKey);
+
+  // 표현이 여러 개(v)인 문장은 할 때마다 하나를 고름
+  function resolveLine(l) {
+    if (!l.v) return l;
+    const x = l.v[Math.floor(Math.random() * l.v.length)];
+    return { s: l.s, ja: x.ja, ko: x.ko, key: l.key };
+  }
 
   // ---------- 유틸 ----------
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -119,6 +126,7 @@
     </svg>`;
   }
 
+  const ICON_BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="#191f28" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
   const ICON = {
     mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
     micOff: '<svg viewBox="0 0 24 24" fill="none" stroke="#ff453a" stroke-width="2.2" stroke-linecap="round"><path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.9-.8M5.5 11a6.5 6.5 0 0 0 10.4 5.2M18.5 11c0 .8-.1 1.5-.4 2.2M12 17.5V21M4 4l16 16"/></svg>',
@@ -218,13 +226,42 @@
     app.querySelectorAll('.tile.talking').forEach(t => t.classList.remove('talking'));
   }
 
-  // ---------- 홈 ----------
+  // ---------- 홈 (아래 탭) ----------
+  let tab = store.get('ty_tab', 'talk');
+  const TAB_ICON = {
+    talk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="M16 10.5l5-3v9l-5-3z"/></svg>',
+    voca: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg>'
+  };
+
+  function tabBar() {
+    return `
+      <nav class="tabbar">
+        <button data-tab="talk" class="${tab === 'talk' ? 'on' : ''}">${TAB_ICON.talk}<span>통역 연습</span></button>
+        <button data-tab="voca" class="${tab === 'voca' ? 'on' : ''}">${TAB_ICON.voca}<span>단어</span></button>
+      </nav>`;
+  }
+  function bindTabBar() {
+    app.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
+      if (tab === b.dataset.tab) return;
+      tab = b.dataset.tab;
+      store.set('ty_tab', tab);
+      renderHome();
+    }));
+  }
+
   function renderHome() {
     leaveCleanup();
+    vSession = null;
     document.body.classList.remove('dark');
+    if (tab === 'voca') renderVocaHome();
+    else renderTalkHome();
+    window.scrollTo(0, 0);
+  }
 
-    const items = SCENARIOS.map(sc => {
+  function renderTalkHome() {
+    const item = sc => {
       const isDone = doneList.includes(sc.id);
+      const meta = isDone ? '✓ 완료' : sc.lines.length + (sc.full ? '턴' : '문장');
       return `
         <button class="item" data-sc="${sc.id}">
           <div class="em">${sc.emoji}</div>
@@ -232,12 +269,14 @@
             <div class="tt">${esc(sc.title)}</div>
             <div class="ds">${esc(sc.desc)}</div>
           </div>
-          <div class="meta ${isDone ? 'done' : ''}">${isDone ? '✓ 완료' : sc.lines.length + '문장'}</div>
+          <div class="meta ${isDone ? 'done' : ''}">${meta}</div>
         </button>`;
-    }).join('');
+    };
+    const fulls = SCENARIOS.filter(sc => sc.full).map(item).join('');
+    const parts = SCENARIOS.filter(sc => !sc.full).map(item).join('');
 
     app.innerHTML = `
-      <div class="home">
+      <div class="home has-tab">
         <h1>통역 연습</h1>
         <p class="sub">팅벨 SOS 플러스 일본 바이어 화상 미팅</p>
 
@@ -260,27 +299,31 @@
         </div>
 
         <div class="quick">
-          <button class="tile" data-quick="random">
+          <button class="qtile" data-quick="random">
             <div class="ic">🎲</div>
             <div class="tt">랜덤 연습</div>
             <div class="ds">전체에서 15문장</div>
           </button>
-          <button class="tile ${stars.length ? '' : 'disabled'}" data-quick="star">
+          <button class="qtile ${stars.length ? '' : 'disabled'}" data-quick="star">
             <div class="ic">⭐</div>
             <div class="tt">별표 문장</div>
             <div class="ds">${stars.length ? stars.length + '문장 모아둠' : '아직 없어요'}</div>
           </button>
         </div>
 
-        <h2 class="section-title">상황별 미팅</h2>
-        <div class="list">${items}</div>
+        <h2 class="section-title">실전 미팅</h2>
+        <p class="sec-desc">처음부터 끝까지 이어지는 미팅이에요. 할 때마다 표현이 조금씩 달라져요.</p>
+        <div class="list">${fulls}</div>
+
+        <h2 class="section-title">상황별 연습</h2>
+        <div class="list">${parts}</div>
 
         <div class="howto">
-          화상 미팅처럼 다나카 부장과 김민수 담당자가 번갈아 말해요.
           일본어는 <b>한국어로</b>, 한국어는 <b>일본어로</b> 소리 내서 통역한 뒤 정답을 눌러 모범 통역과 비교해 보세요.
           카메라를 켜면 내 얼굴을 보면서 실전처럼 연습할 수 있어요.
         </div>
-      </div>`;
+      </div>
+      ${tabBar()}`;
 
     app.querySelectorAll('.seg').forEach(seg => {
       seg.addEventListener('click', e => {
@@ -305,8 +348,7 @@
       if (!stars.length) { toast('미팅 중에 ☆을 누르면 여기에 모여요'); return; }
       startMeeting({ title: '별표 문장', lines: shuffle(stars.map(byKey)) });
     });
-
-    window.scrollTo(0, 0);
+    bindTabBar();
   }
 
   // ---------- 미팅 ----------
@@ -314,7 +356,8 @@
     unlockSpeech();
     session = {
       title: opts.title,
-      lines: opts.lines,
+      src: opts.lines,
+      lines: opts.lines.map(resolveLine),
       scId: opts.scId || null,
       idx: 0,
       revealed: false,
@@ -654,7 +697,7 @@
     const sec = Math.floor((Date.now() - s.startedAt) / 1000);
     const time = `${Math.floor(sec / 60)}분 ${sec % 60}초`;
     const count = s.lines.length;
-    const keep = { title: s.title, lines: s.lines, scId: s.scId };
+    const keep = { title: s.title, lines: s.src, scId: s.scId };
     leaveCleanup();
 
     app.innerHTML = `
@@ -677,6 +720,432 @@
       startMeeting({ title: keep.title, lines: keep.scId ? keep.lines : shuffle(keep.lines), scId: keep.scId });
     });
     $('#home').addEventListener('click', renderHome);
+  }
+
+  // ---------- 단어 ----------
+  const WORDS = [];
+  const CAT = {};
+  VOCAB_CATS.forEach(c => {
+    CAT[c.id] = c;
+    c.words = [];
+    c.list.trim().split('\n').forEach(line => {
+      const [w, r, m] = line.split('|').map(x => (x || '').trim());
+      if (!w || !m) return;
+      const item = { w, r, m, cat: c.id };
+      WORDS.push(item);
+      c.words.push(item);
+    });
+  });
+
+  let vstate = store.get('ty_vocab', {});
+  const vmeta = Object.assign({ streak: 0, last: -9, day: -9, newToday: 0 }, store.get('ty_vmeta', {}));
+  const saveV = () => { store.set('ty_vocab', vstate); store.set('ty_vmeta', vmeta); };
+
+  // 상자 번호별 다음 복습까지 날짜 (간격 반복)
+  const INTERVAL = [0, 1, 2, 4, 7, 15, 30, 60];
+  const MASTER = 4;
+  const today = () => {
+    const d = new Date();
+    return Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000);
+  };
+  const statusOf = w => {
+    const st = vstate[w.w];
+    if (!st) return 'new';
+    return st.b >= MASTER ? 'done' : 'learn';
+  };
+  const dueWords = cat => WORDS.filter(w => {
+    const st = vstate[w.w];
+    return st && st.d <= today() && (!cat || w.cat === cat);
+  });
+  const newWords = cat => WORDS.filter(w => !vstate[w.w] && (!cat || w.cat === cat));
+  const learnedToday = () => (vmeta.day === today() ? vmeta.newToday : 0);
+  const sayWord = w => speak(w.r || w.w, 'ja-JP', null);
+  const readingOf = w => (w.r && w.r !== w.w ? w.r : '');
+
+  const ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="#4e5968" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const ICON_SOUND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h4l5 4v-13l-5 4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+
+  function renderVocaHome() {
+    const due = dueWords().length;
+    const left = newWords().length;
+    const nNew = Math.min(Math.max(0, settings.daily - learnedToday()), left);
+    const done = WORDS.filter(w => statusOf(w) === 'done').length;
+    const learn = WORDS.filter(w => statusOf(w) === 'learn').length;
+    const total = WORDS.length;
+    const t = today();
+    const streak = (vmeta.last === t || vmeta.last === t - 1) ? vmeta.streak : 0;
+    const goalDone = vmeta.last === t && !due && !nNew;
+
+    let title, btn;
+    if (due || nNew) { title = '오늘의 학습'; btn = '학습 시작'; }
+    else if (left) { title = goalDone ? '오늘 목표 달성! 🎉' : '오늘 할 학습을 다 했어요'; btn = `새 단어 ${Math.min(settings.daily, left)}개 더 배우기`; }
+    else { title = '모든 단어를 배웠어요 👏'; btn = ''; }
+
+    const cats = VOCAB_CATS.map(c => {
+      const n = c.words.length;
+      const d = c.words.filter(w => statusOf(w) === 'done').length;
+      const l = c.words.filter(w => statusOf(w) === 'learn').length;
+      return `
+        <button class="item" data-cat="${c.id}">
+          <div class="em">${c.emoji}</div>
+          <div class="body">
+            <div class="tt">${esc(c.title)}</div>
+            <div class="mbar2"><i class="d" style="width:${d / n * 100}%"></i><i class="l" style="width:${l / n * 100}%"></i></div>
+          </div>
+          <div class="meta">${d} / ${n}</div>
+        </button>`;
+    }).join('');
+
+    app.innerHTML = `
+      <div class="home has-tab">
+        <h1>단어</h1>
+        <p class="sub">무역, 계약 용어 ${total}개</p>
+
+        <div class="today">
+          <div class="tc-top">
+            <span class="streak ${streak ? 'on' : ''}">🔥 ${streak}일 연속</span>
+            ${vmeta.last === t ? '<span class="okc">오늘 학습 ✓</span>' : ''}
+          </div>
+          <div class="tc-title">${title}</div>
+          <div class="tc-nums">
+            <div><b>${nNew}</b><span>새 단어</span></div>
+            <div><b>${due}</b><span>복습할 단어</span></div>
+          </div>
+          ${btn ? `<button class="btn primary" id="vStart">${btn}</button>` : ''}
+        </div>
+
+        <div class="panel">
+          <div class="label">하루에 배울 새 단어</div>
+          <div class="seg" id="vDaily">
+            ${[10, 20, 30].map(n => `<button data-v="${n}" class="${settings.daily === n ? 'on' : ''}">${n}개</button>`).join('')}
+          </div>
+        </div>
+
+        <div class="vstat">
+          <div class="mbar2 big"><i class="d" style="width:${done / total * 100}%"></i><i class="l" style="width:${learn / total * 100}%"></i></div>
+          <div class="legend">
+            <span><i class="dot d"></i>외운 단어 <b>${done}</b></span>
+            <span><i class="dot l"></i>학습 중 <b>${learn}</b></span>
+            <span><i class="dot n"></i>안 본 단어 <b>${total - done - learn}</b></span>
+          </div>
+        </div>
+
+        <h2 class="section-title">분야별 단어장</h2>
+        <div class="list">
+          <button class="item" data-cat="">
+            <div class="em">📚</div>
+            <div class="body"><div class="tt">전체 단어장</div><div class="ds">검색하고 발음 들어보기</div></div>
+            <div class="meta">${total}</div>
+          </button>
+          ${cats}
+        </div>
+      </div>
+      ${tabBar()}`;
+
+    const sb = $('#vStart');
+    if (sb) sb.addEventListener('click', () => startVoca({ extra: !(due || nNew) }));
+    $('#vDaily').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      settings.daily = parseInt(b.dataset.v, 10);
+      saveSettings();
+      renderVocaHome();
+    });
+    app.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => renderWordList(b.dataset.cat || null)));
+    bindTabBar();
+  }
+
+  // ----- 단어장 목록 -----
+  function renderWordList(catId, query) {
+    const c = catId ? CAT[catId] : null;
+    const base = c ? c.words : WORDS;
+    const q = (query || '').trim();
+    const rows = (q ? base.filter(w => w.w.includes(q) || w.r.includes(q) || w.m.includes(q)) : base);
+    const due = c ? dueWords(catId).length : 0;
+    const nNew = c ? newWords(catId).length : 0;
+
+    app.innerHTML = `
+      <div class="wl">
+        <div class="wl-top">
+          <button class="back" id="wlBack" aria-label="뒤로">${ICON_BACK}</button>
+          <div class="t">${c ? c.emoji + ' ' + esc(c.title) : '📚 전체 단어장'}</div>
+        </div>
+        <div class="wl-head">
+          <input class="search" id="wlSearch" placeholder="일본어, 읽는 법, 뜻으로 검색" value="${esc(q)}" autocomplete="off">
+          ${c ? `<button class="btn primary" id="wlStudy" ${due || nNew ? '' : 'disabled'}>${due || nNew ? `이 분야 학습하기 (새 단어 ${Math.min(settings.daily, nNew)}, 복습 ${due})` : '이 분야는 오늘 할 게 없어요'}</button>` : ''}
+        </div>
+        <div class="wl-list">
+          ${rows.length ? rows.map(w => `
+            <button class="wrow" data-w="${esc(w.w)}">
+              <i class="dot ${statusOf(w) === 'done' ? 'd' : statusOf(w) === 'learn' ? 'l' : 'n'}"></i>
+              <div class="wj">
+                <div class="ww" lang="ja">${esc(w.w)}</div>
+                ${readingOf(w) ? `<div class="wr" lang="ja">${esc(w.r)}</div>` : ''}
+              </div>
+              <div class="wm">${esc(w.m)}</div>
+            </button>`).join('') : '<div class="empty-note">찾는 단어가 없어요</div>'}
+        </div>
+      </div>`;
+
+    $('#wlBack').addEventListener('click', renderHome);
+    const s = $('#wlSearch');
+    let timer;
+    s.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        renderWordList(catId, s.value);
+        const s2 = $('#wlSearch');
+        s2.focus();
+        s2.setSelectionRange(s2.value.length, s2.value.length);
+      }, 250);
+    });
+    const st = $('#wlStudy');
+    if (st) st.addEventListener('click', () => startVoca({ cat: catId }));
+    app.querySelectorAll('.wrow').forEach(b => b.addEventListener('click', () => {
+      const w = WORDS.find(x => x.w === b.dataset.w);
+      if (w) sayWord(w);
+    }));
+    if (!query) window.scrollTo(0, 0);
+  }
+
+  // ----- 학습 세션 -----
+  let vSession = null;
+
+  function startVoca(opts) {
+    unlockSpeech();
+    const cat = opts.cat || null;
+    const reviews = shuffle(dueWords(cat)).slice(0, 60);
+    const want = (opts.extra || cat) ? settings.daily : Math.max(0, settings.daily - learnedToday());
+    const news = newWords(cat).slice(0, want);
+    if (!reviews.length && !news.length) {
+      toast('지금 학습할 단어가 없어요');
+      return;
+    }
+
+    // 새 단어 5개 보고 바로 5개 퀴즈, 사이사이 복습
+    const queue = [];
+    const rv = reviews.slice();
+    for (let i = 0; i < news.length; i += 5) {
+      const g = news.slice(i, i + 5);
+      g.forEach(w => queue.push({ t: 'intro', w }));
+      shuffle(g).forEach(w => queue.push({ t: 'quiz', w }));
+      rv.splice(0, 4).forEach(w => queue.push({ t: 'quiz', w }));
+    }
+    rv.forEach(w => queue.push({ t: 'quiz', w }));
+
+    vSession = {
+      queue,
+      pos: 0,
+      isNew: new Set(news.map(w => w.w)),
+      failed: new Set(),
+      correct: 0,
+      answered: 0,
+      newCount: news.length,
+      revCount: reviews.length,
+      knew: 0,
+      locked: false
+    };
+    renderVItem();
+  }
+
+  function makeQuiz(w) {
+    const types = ['ja2ko', 'ja2ko', 'ko2ja', 'listen'];
+    const type = types[Math.floor(Math.random() * types.length)];
+    let pool = CAT[w.cat].words.filter(x => x !== w && x.m !== w.m);
+    if (pool.length < 3) pool = WORDS.filter(x => x !== w && x.m !== w.m);
+    const opts = shuffle([w].concat(shuffle(pool).slice(0, 3)));
+    return { type, opts };
+  }
+
+  function commitWord(w) {
+    const v = vSession;
+    const t = today();
+    const st = vstate[w.w];
+    if (v.failed.has(w.w) || !st) {
+      vstate[w.w] = { b: 1, d: t + INTERVAL[1] };
+    } else {
+      const b = Math.min(st.b + 1, INTERVAL.length - 1);
+      vstate[w.w] = { b, d: t + INTERVAL[b] };
+    }
+    if (v.isNew.has(w.w)) {
+      if (vmeta.day !== t) { vmeta.day = t; vmeta.newToday = 0; }
+      vmeta.newToday++;
+      v.isNew.delete(w.w);
+    }
+    saveV();
+  }
+
+  function vTop(v) {
+    const pct = (v.pos / v.queue.length) * 100;
+    return `
+      <div class="vtop">
+        <button class="back" id="vBack" aria-label="그만하기">${ICON_X}</button>
+        <div class="progress"><i style="width:${pct}%"></i></div>
+        <div class="vcount">${v.pos + 1}/${v.queue.length}</div>
+      </div>`;
+  }
+
+  function renderVItem() {
+    const v = vSession;
+    if (!v) return;
+    if (v.pos >= v.queue.length) { finishVoca(); return; }
+    v.locked = false;
+    const it = v.queue[v.pos];
+    const w = it.w;
+    const c = CAT[w.cat];
+
+    if (it.t === 'intro') {
+      app.innerHTML = `
+        <div class="vs">
+          ${vTop(v)}
+          <div class="vbody">
+            <div class="vlabel new">새 단어</div>
+            <div class="vcard">
+              <div class="vr" lang="ja">${esc(readingOf(w))}</div>
+              <div class="vw" lang="ja">${esc(w.w)}</div>
+              <button class="vsound" id="vSay">${ICON_SOUND}</button>
+              <div class="vline"></div>
+              <div class="vm">${esc(w.m)}</div>
+              <div class="vcat">${c.emoji} ${esc(c.title)}</div>
+            </div>
+          </div>
+          <div class="vdock">
+            <div class="btns">
+              <button class="btn gray" id="vKnow">이미 알아요</button>
+              <button class="btn primary" id="vNext">외울게요</button>
+            </div>
+          </div>
+        </div>`;
+      $('#vSay').addEventListener('click', () => sayWord(w));
+      $('#vNext').addEventListener('click', () => { v.pos++; renderVItem(); });
+      $('#vKnow').addEventListener('click', () => {
+        const t = today();
+        vstate[w.w] = { b: MASTER, d: t + INTERVAL[MASTER] };
+        if (vmeta.day !== t) { vmeta.day = t; vmeta.newToday = 0; }
+        vmeta.newToday++;
+        v.isNew.delete(w.w);
+        v.knew++;
+        saveV();
+        // 이 단어 퀴즈는 빼기
+        v.queue = v.queue.filter((x, i) => i <= v.pos || x.w !== w);
+        v.pos++;
+        renderVItem();
+      });
+      $('#vBack').addEventListener('click', quitVoca);
+      sayWord(w);
+      return;
+    }
+
+    if (!it.q) it.q = makeQuiz(w);
+    const q = it.q;
+    let label, prompt;
+    if (q.type === 'ja2ko') {
+      label = '뜻을 골라주세요';
+      prompt = `<div class="vw" lang="ja">${esc(w.w)}</div><div class="vr after" lang="ja">${esc(readingOf(w))}</div>`;
+    } else if (q.type === 'ko2ja') {
+      label = '일본어를 골라주세요';
+      prompt = `<div class="vm big">${esc(w.m)}</div>`;
+    } else {
+      label = '듣고 뜻을 골라주세요';
+      prompt = `<button class="vsound huge" id="vSay">${ICON_SOUND}</button><div class="vw after" lang="ja">${esc(w.w)}</div><div class="vr after" lang="ja">${esc(readingOf(w))}</div>`;
+    }
+
+    const optHtml = q.opts.map((o, i) => q.type === 'ko2ja'
+      ? `<button class="vopt" data-i="${i}"><span lang="ja">${esc(o.w)}</span><small class="after" lang="ja">${esc(readingOf(o))}</small></button>`
+      : `<button class="vopt" data-i="${i}">${esc(o.m)}</button>`).join('');
+
+    app.innerHTML = `
+      <div class="vs">
+        ${vTop(v)}
+        <div class="vbody">
+          <div class="vlabel">${label}</div>
+          <div class="vprompt">${prompt}</div>
+          <div class="vopts">${optHtml}</div>
+        </div>
+        <div class="vdock" id="vDock"></div>
+      </div>`;
+
+    $('#vBack').addEventListener('click', quitVoca);
+    const say = $('#vSay');
+    if (say) say.addEventListener('click', () => sayWord(w));
+    if (q.type === 'listen') sayWord(w);
+    app.querySelectorAll('.vopt').forEach(b => b.addEventListener('click', () => answer(parseInt(b.dataset.i, 10))));
+  }
+
+  function answer(i) {
+    const v = vSession;
+    if (!v || v.locked) return;
+    v.locked = true;
+    const it = v.queue[v.pos];
+    const w = it.w;
+    const ok = it.q.opts[i] === w;
+    v.answered++;
+
+    app.querySelector('.vs').classList.add('answered');
+    app.querySelectorAll('.vopt').forEach((b, j) => {
+      const o = it.q.opts[j];
+      if (o === w) b.classList.add('ok');
+      else if (j === i) b.classList.add('ng');
+      else b.classList.add('dim');
+    });
+    if (it.q.type !== 'ja2ko' || ok) sayWord(w);
+
+    if (ok) {
+      v.correct++;
+      const more = v.queue.slice(v.pos + 1).some(x => x.w === w);
+      if (!more) commitWord(w);
+      setTimeout(() => { if (vSession === v) { v.pos++; renderVItem(); } }, 950);
+    } else {
+      v.failed.add(w.w);
+      const at = Math.min(v.pos + 4, v.queue.length);
+      v.queue.splice(at, 0, { t: 'quiz', w });
+      const dock = $('#vDock');
+      dock.innerHTML = `
+        <div class="vwrong">
+          <div class="vw-l">정답</div>
+          <div class="vw-a"><span lang="ja">${esc(w.w)}</span> <small lang="ja">${esc(readingOf(w))}</small></div>
+          <div class="vw-m">${esc(w.m)}</div>
+        </div>
+        <div class="btns"><button class="btn primary" id="vGo">다음</button></div>`;
+      $('#vGo').addEventListener('click', () => { v.pos++; renderVItem(); });
+      sayWord(w);
+    }
+  }
+
+  function quitVoca() {
+    vSession = null;
+    stopSpeech();
+    renderHome();
+  }
+
+  function finishVoca() {
+    const v = vSession;
+    const t = today();
+    if (vmeta.last !== t) {
+      vmeta.streak = vmeta.last === t - 1 ? vmeta.streak + 1 : 1;
+      vmeta.last = t;
+    }
+    saveV();
+    vSession = null;
+    const rate = v.answered ? Math.round((v.correct / v.answered) * 100) : 100;
+
+    app.innerHTML = `
+      <div class="done">
+        <div class="center">
+          <div class="big">🎉</div>
+          <h2>학습 완료!</h2>
+          <p>🔥 ${vmeta.streak}일 연속 학습 중이에요</p>
+          <div class="stats light">
+            <div class="stat"><b>${v.newCount}</b><span>새 단어</span></div>
+            <div class="stat"><b>${v.revCount}</b><span>복습</span></div>
+            <div class="stat"><b>${rate}%</b><span>정답률</span></div>
+          </div>
+        </div>
+        <div class="btns">
+          <button class="btn primary" id="vHome">확인</button>
+        </div>
+      </div>`;
+    $('#vHome').addEventListener('click', renderHome);
   }
 
   // ---------- 시작 ----------
